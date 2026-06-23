@@ -4,27 +4,56 @@
     "slug": "MyTPS",
     "version": "1.0.0",
     "orientation": "portrait",
-    "icon": "./assets/icon.png",
+    "icon": "./assets/LogoTPS.png",
     "userInterfaceStyle": "light",
     "newArchEnabled": true,
     "splash": {
-      "image": "./assets/splash-icon.png",
+      "image": "./assets/LogoTPS.png",
       "resizeMode": "contain",
       "backgroundColor": "#ffffff"
     },
+    "plugins": [
+      [
+        "expo-location",
+        {
+          "locationAlwaysAndWhenInUsePermission": "Aplikasi butuh lokasi untuk verifikasi absen.",
+          "locationAlwaysPermission": "Aplikasi butuh lokasi untuk verifikasi absen.",
+          "locationWhenInUsePermission": "Aplikasi butuh lokasi untuk verifikasi absen."
+        }
+      ],
+      [
+        "expo-camera",
+        {
+          "cameraPermission": "Aplikasi butuh kamera untuk selfie absen.",
+          "microphonePermission": "Aplikasi butuh mikrofon untuk video (opsional)."
+        }
+      ]
+    ],
     "ios": {
-      "supportsTablet": true
+      "supportsTablet": true,
+      "bundleIdentifier": "com.anonymous.MyTPS",
+      "infoPlist": {
+        "NSCameraUsageDescription": "Aplikasi butuh kamera untuk selfie verifikasi absen.",
+        "NSLocationWhenInUseUsageDescription": "Aplikasi butuh lokasi GPS untuk verifikasi lokasi absen.",
+        "NSLocationAlwaysAndWhenInUseUsageDescription": "Aplikasi butuh lokasi GPS untuk verifikasi lokasi absen."
+      }
     },
     "android": {
       "adaptiveIcon": {
-        "foregroundImage": "./assets/adaptive-icon.png",
+        "foregroundImage": "./assets/LogoTPS.png",
         "backgroundColor": "#ffffff"
       },
       "edgeToEdgeEnabled": true,
-      "predictiveBackGestureEnabled": false
+      "predictiveBackGestureEnabled": false,
+      "permissions": [
+        "android.permission.CAMERA",
+        "android.permission.ACCESS_FINE_LOCATION",
+        "android.permission.ACCESS_COARSE_LOCATION",
+        "android.permission.RECORD_AUDIO"
+      ]
     },
     "web": {
-      "favicon": "./assets/favicon.png"
+      "favicon": "./assets/LogoTPS.png"
     }
   }
 }
