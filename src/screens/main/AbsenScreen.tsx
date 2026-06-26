@@ -1,4 +1,4 @@
-import React, { useState, useRef, useEffect, useCallback } from 'react'; // ← tambah useCallback
+import React, { useState, useRef, useEffect, useCallback } from 'react';
 import {
   View,
   Text,
@@ -16,14 +16,31 @@ import {
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import * as Location from 'expo-location';
 import { CameraView, useCameraPermissions } from 'expo-camera';
-import { useNavigation, useFocusEffect } from '@react-navigation/native'; // ← tambah useFocusEffect
+import { useNavigation, useFocusEffect } from '@react-navigation/native';
 import { useAuth } from '../context/AuthContext';
 
-const BASE_URL = 'http://192.168.1.116:3001';
+// ─── Konstanta ───────────────────────────────────────────────────────────────
+const BASE_URL      = 'http://172.20.10.2:3001';
+const TPS_LAT       = -7.197778;
+const TPS_LNG       = 112.710278;
+const RADIUS_METER  = 3000;
+
+// ─── Utilitas: Hitung Jarak (Haversine) ──────────────────────────────────────
+function hitungJarak(lat1: number, lng1: number, lat2: number, lng2: number): number {
+  const R    = 6371000;
+  const dLat = (lat2 - lat1) * Math.PI / 180;
+  const dLng = (lng2 - lng1) * Math.PI / 180;
+  const a =
+    Math.sin(dLat / 2) * Math.sin(dLat / 2) +
+    Math.cos(lat1 * Math.PI / 180) * Math.cos(lat2 * Math.PI / 180) *
+    Math.sin(dLng / 2) * Math.sin(dLng / 2);
+  const c = 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
+  return R * c;
+}
 
 const { width, height } = Dimensions.get('window');
 
-// Palette 
+// ─── Palet Warna ─────────────────────────────────────────────────────────────
 const BLUE_DEEP   = '#0B4F8A';
 const BLUE_MID    = '#1A72C7';
 const BLUE_SOFT   = '#D6E9FA';
@@ -39,20 +56,20 @@ const GREEN_SOFT  = '#E0F7EF';
 const RED_SOFT    = '#FEE9E9';
 const RED         = '#E25454';
 
-// Types
-type AbsenType = 'masuk' | 'pulang';
+// ─── Tipe Data ────────────────────────────────────────────────────────────────
+type AbsenType   = 'masuk' | 'pulang';
 type AbsenStatus = 'idle' | 'loading' | 'success' | 'error';
 
 interface AbsenRecord {
-  id: string;
-  type: AbsenType;
+  id       : string;
+  type     : AbsenType;
   timestamp: Date;
-  location: string;
-  coords: { lat: number; lng: number } | null;
-  photoUri: string | null;
+  location : string;
+  coords   : { lat: number; lng: number } | null;
+  photoUri : string | null;
 }
 
-// Helpers 
+// ─── Utilitas: Format Tampilan ────────────────────────────────────────────────
 function formatTime(d: Date) {
   return d.toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit', second: '2-digit' });
 }
@@ -69,23 +86,25 @@ function coordStr(lat: number, lng: number) {
   return `${latD} · ${lngD}`;
 }
 
-// Component 
+// ─── Komponen Utama ───────────────────────────────────────────────────────────
 export default function AbsenScreen() {
-  const insets = useSafeAreaInsets();
+  const insets     = useSafeAreaInsets();
   const navigation = useNavigation();
-  const { token } = useAuth();
+  const { token }  = useAuth();
 
-  // Clock
+  // ── State: Jam ──────────────────────────────────────────────────────────────
   const [now, setNow] = useState(new Date());
   useEffect(() => {
     const t = setInterval(() => setNow(new Date()), 1000);
     return () => clearInterval(t);
   }, []);
 
-  // GPS
-  const [location, setLocation] = useState<Location.LocationObject | null>(null);
+  // ── State: GPS ──────────────────────────────────────────────────────────────
+  const [location,     setLocation]     = useState<Location.LocationObject | null>(null);
   const [locationName, setLocationName] = useState<string>('Memuat lokasi...');
-  const [gpsStatus, setGpsStatus] = useState<'loading' | 'ok' | 'error'>('loading');
+  const [gpsStatus,    setGpsStatus]    = useState<'loading' | 'ok' | 'error'>('loading');
+  const [jarakMeter,   setJarakMeter]   = useState<number | null>(null);
+  const [dalamRadius,  setDalamRadius]  = useState(false);
 
   useEffect(() => {
     (async () => {
@@ -96,15 +115,21 @@ export default function AbsenScreen() {
         return;
       }
       try {
-        const loc = await Location.getCurrentPositionAsync({ accuracy: Location.Accuracy.High });
+        const loc   = await Location.getCurrentPositionAsync({ accuracy: Location.Accuracy.High });
+        const jarak = hitungJarak(loc.coords.latitude, loc.coords.longitude, TPS_LAT, TPS_LNG);
+
         setLocation(loc);
         setGpsStatus('ok');
+        setJarakMeter(Math.round(jarak));
+        setDalamRadius(jarak <= RADIUS_METER);
+
         const geo = await Location.reverseGeocodeAsync({
-          latitude: loc.coords.latitude,
+          latitude : loc.coords.latitude,
           longitude: loc.coords.longitude,
         });
+
         if (geo.length > 0) {
-          const g = geo[0];
+          const g     = geo[0];
           const parts = [g.name, g.district, g.city].filter(Boolean);
           setLocationName(parts.join(', ') || 'Lokasi ditemukan');
         } else {
@@ -117,20 +142,20 @@ export default function AbsenScreen() {
     })();
   }, []);
 
-  // Camera
+  // ── State: Kamera ───────────────────────────────────────────────────────────
   const [cameraPermission, requestCameraPermission] = useCameraPermissions();
   const [showCamera, setShowCamera] = useState(false);
-  const [photoUri, setPhotoUri] = useState<string | null>(null);
-  const [facing, setFacing] = useState<'front' | 'back'>('front');
+  const [photoUri,   setPhotoUri]   = useState<string | null>(null);
+  const [facing,     setFacing]     = useState<'front' | 'back'>('front');
   const cameraRef = useRef<CameraView>(null);
 
-  // Absen state
-  const [absenMasuk, setAbsenMasuk] = useState<AbsenRecord | null>(null);
-  const [absenPulang, setAbsenPulang] = useState<AbsenRecord | null>(null);
-  const [statusMasuk, setStatusMasuk] = useState<AbsenStatus>('idle');
+  // ── State: Absensi ──────────────────────────────────────────────────────────
+  const [absenMasuk,   setAbsenMasuk]   = useState<AbsenRecord | null>(null);
+  const [absenPulang,  setAbsenPulang]  = useState<AbsenRecord | null>(null);
+  const [statusMasuk,  setStatusMasuk]  = useState<AbsenStatus>('idle');
   const [statusPulang, setStatusPulang] = useState<AbsenStatus>('idle');
 
-  // ← TAMBAHAN: fetch status absen hari ini dari backend setiap screen dibuka
+  // ── Fetch Status Absen Hari Ini (setiap screen dibuka) ─────────────────────
   useFocusEffect(
     useCallback(() => {
       fetchTodayAttendance();
@@ -140,7 +165,7 @@ export default function AbsenScreen() {
   async function fetchTodayAttendance() {
     if (!token) return;
     try {
-      const res = await fetch(`${BASE_URL}/attendance`, {
+      const res  = await fetch(`${BASE_URL}/attendance`, {
         headers: { 'Authorization': `Bearer ${token}` },
       });
       const data = await res.json();
@@ -150,13 +175,15 @@ export default function AbsenScreen() {
         const itemDate = new Date(item.created_at).toDateString();
         if (itemDate !== today) return;
 
+        console.log('item:', JSON.stringify(item));
+
         const record: AbsenRecord = {
-          id: item.id?.toString(),
-          type: item.type,
+          id       : item.id?.toString(),
+          type     : item.type,
           timestamp: new Date(item.created_at),
-          location: item.location ?? 'Lokasi tidak tersedia',
-          coords: item.latitude ? { lat: item.latitude, lng: item.longitude } : null,
-          photoUri: null,
+          location : item.location ?? 'Lokasi tidak tersedia',
+          coords   : item.latitude ? { lat: item.latitude, lng: item.longitude } : null,
+          photoUri : item.photo_uri ? `${BASE_URL}${item.photo_uri}` : null,
         };
 
         if (item.type === 'masuk')  setAbsenMasuk(record);
@@ -167,15 +194,13 @@ export default function AbsenScreen() {
     }
   }
 
-  // Riwayat
+  // ── Riwayat: Gabung & Urutkan ───────────────────────────────────────────────
   const allRiwayat = [
     ...(absenMasuk  ? [absenMasuk]  : []),
     ...(absenPulang ? [absenPulang] : []),
-  ].sort(
-    (a, b) => b.timestamp.getTime() - a.timestamp.getTime()
-  );
+  ].sort((a, b) => b.timestamp.getTime() - a.timestamp.getTime());
 
-  // Animations
+  // ── Animasi ─────────────────────────────────────────────────────────────────
   const fadeAnim  = useRef(new Animated.Value(0)).current;
   const slideAnim = useRef(new Animated.Value(24)).current;
   const pulseAnim = useRef(new Animated.Value(1)).current;
@@ -194,7 +219,7 @@ export default function AbsenScreen() {
     ).start();
   }, []);
 
-  // Camera actions 
+  // ── Aksi: Buka Kamera ───────────────────────────────────────────────────────
   async function openCamera() {
     if (!cameraPermission?.granted) {
       const res = await requestCameraPermission();
@@ -207,6 +232,7 @@ export default function AbsenScreen() {
     setShowCamera(true);
   }
 
+  // ── Aksi: Ambil Foto ────────────────────────────────────────────────────────
   async function takePhoto() {
     if (!cameraRef.current) return;
     try {
@@ -219,12 +245,19 @@ export default function AbsenScreen() {
     }
   }
 
-  // Absen logic
+  // ── Aksi: Submit Absen ──────────────────────────────────────────────────────
   async function handleAbsen(type: AbsenType) {
     const setStatus = type === 'masuk' ? setStatusMasuk : setStatusPulang;
 
     if (!location) {
       Alert.alert('GPS', 'Lokasi belum tersedia. Coba lagi.');
+      return;
+    }
+    if (!dalamRadius) {
+      Alert.alert(
+        'Di Luar Area',
+        `Kamu berada ${jarakMeter}m dari kantor TPS. Absen hanya bisa dilakukan dalam radius ${RADIUS_METER}m.`
+      );
       return;
     }
     if (!photoUri) {
@@ -239,20 +272,23 @@ export default function AbsenScreen() {
     setStatus('loading');
 
     try {
-      const res = await fetch(`${BASE_URL}/attendance`, {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          'Authorization': `Bearer ${token}`,
-        },
-        body: JSON.stringify({
-          type,
-          location: locationName,
-          latitude:  location.coords.latitude,
-          longitude: location.coords.longitude,
-        }),
-      });
+      // Kirim data absen + foto via FormData
+      const formData = new FormData();
+      formData.append('type',      type);
+      formData.append('location',  locationName);
+      formData.append('latitude',  String(location.coords.latitude));
+      formData.append('longitude', String(location.coords.longitude));
 
+      const filename = photoUri.split('/').pop() ?? 'photo.jpg';
+      const ext      = filename.split('.').pop()?.toLowerCase() ?? 'jpg';
+      const mimeType = ext === 'png' ? 'image/png' : 'image/jpeg';
+      formData.append('photo', { uri: photoUri, name: filename, type: mimeType } as any);
+
+      const res  = await fetch(`${BASE_URL}/attendance`, {
+        method : 'POST',
+        headers: { 'Authorization': `Bearer ${token}` },
+        body   : formData,
+      });
       const data = await res.json();
 
       if (!res.ok) {
@@ -262,11 +298,11 @@ export default function AbsenScreen() {
       }
 
       const record: AbsenRecord = {
-        id: data.id?.toString() ?? Date.now().toString(),
+        id       : data.id?.toString() ?? Date.now().toString(),
         type,
         timestamp: new Date(data.created_at ?? Date.now()),
-        location: locationName,
-        coords: { lat: location.coords.latitude, lng: location.coords.longitude },
+        location : locationName,
+        coords   : { lat: location.coords.latitude, lng: location.coords.longitude },
         photoUri,
       };
 
@@ -286,16 +322,13 @@ export default function AbsenScreen() {
     }
   }
 
-  // Camera overlay
+  // ─── Render: Overlay Kamera ───────────────────────────────────────────────
   if (showCamera) {
     return (
       <View style={styles.cameraContainer}>
         <StatusBar barStyle="light-content" backgroundColor="#000" />
-        <CameraView
-          ref={cameraRef}
-          style={StyleSheet.absoluteFill}
-          facing={facing}
-        />
+        <CameraView ref={cameraRef} style={StyleSheet.absoluteFill} facing={facing} />
+
         <View style={styles.cameraOverlay}>
           <View style={styles.cameraFrameTop} />
           <View style={styles.cameraFrameRow}>
@@ -314,21 +347,13 @@ export default function AbsenScreen() {
         </View>
 
         <View style={[styles.cameraControls, { paddingBottom: insets.bottom + 24 }]}>
-          <TouchableOpacity
-            style={styles.camCancelBtn}
-            onPress={() => setShowCamera(false)}
-          >
+          <TouchableOpacity style={styles.camCancelBtn} onPress={() => setShowCamera(false)}>
             <Text style={styles.camCancelText}>Batal</Text>
           </TouchableOpacity>
-
           <TouchableOpacity style={styles.captureBtn} onPress={takePhoto}>
             <View style={styles.captureBtnInner} />
           </TouchableOpacity>
-
-          <TouchableOpacity
-            style={styles.camFlipBtn}
-            onPress={() => setFacing(f => f === 'front' ? 'back' : 'front')}
-          >
+          <TouchableOpacity style={styles.camFlipBtn} onPress={() => setFacing(f => f === 'front' ? 'back' : 'front')}>
             <Text style={styles.camFlipText}>Balik</Text>
           </TouchableOpacity>
         </View>
@@ -336,7 +361,7 @@ export default function AbsenScreen() {
     );
   }
 
-  // Main screen
+  // ─── Render: Layar Utama ──────────────────────────────────────────────────
   const sudahMasuk  = absenMasuk  !== null;
   const sudahPulang = absenPulang !== null;
 
@@ -349,7 +374,7 @@ export default function AbsenScreen() {
 
       <Animated.View style={[styles.inner, { opacity: fadeAnim, transform: [{ translateY: slideAnim }] }]}>
 
-        {/* ── HEADER ── */}
+        {/* ── Header ── */}
         <View style={styles.header}>
           <TouchableOpacity style={styles.backBtn} onPress={() => navigation.goBack()} activeOpacity={0.75}>
             <Text style={styles.backBtnText}>← Kembali</Text>
@@ -360,14 +385,14 @@ export default function AbsenScreen() {
 
         <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={{ paddingBottom: 32 }}>
 
-          {/* ── CLOCK CARD ── */}
+          {/* ── Kartu Jam ── */}
           <View style={styles.clockCard}>
             <Text style={styles.clockDate}>{formatDate(now)}</Text>
             <Text style={styles.clockTime}>{formatTime(now)}</Text>
             <Text style={styles.clockWib}>WIB</Text>
           </View>
 
-          {/* ── GPS CARD ── */}
+          {/* ── Kartu GPS ── */}
           <View style={styles.sectionCard}>
             <View style={styles.sectionHeader}>
               <View style={styles.sectionIconWrap}>
@@ -376,16 +401,18 @@ export default function AbsenScreen() {
               <Text style={styles.sectionTitle}>Lokasi GPS</Text>
               <View style={[
                 styles.gpsBadge,
-                gpsStatus === 'ok'    ? styles.gpsBadgeGreen
-                : gpsStatus === 'error' ? styles.gpsBadgeRed
-                : styles.gpsBadgeGray
+                gpsStatus === 'ok'    ? styles.gpsBadgeGreen :
+                gpsStatus === 'error' ? styles.gpsBadgeRed   :
+                styles.gpsBadgeGray,
               ]}>
-                {gpsStatus === 'loading' && <ActivityIndicator size="small" color={GRAY_TEXT} style={{ marginRight: 4 }} />}
+                {gpsStatus === 'loading' && (
+                  <ActivityIndicator size="small" color={GRAY_TEXT} style={{ marginRight: 4 }} />
+                )}
                 <Text style={[
                   styles.gpsBadgeText,
-                  gpsStatus === 'ok'    ? { color: GREEN }
-                  : gpsStatus === 'error' ? { color: RED }
-                  : { color: GRAY_TEXT }
+                  gpsStatus === 'ok'    ? { color: GREEN }    :
+                  gpsStatus === 'error' ? { color: RED }      :
+                  { color: GRAY_TEXT },
                 ]}>
                   {gpsStatus === 'ok' ? 'Terkunci' : gpsStatus === 'error' ? 'Gagal' : 'Memuat...'}
                 </Text>
@@ -410,9 +437,19 @@ export default function AbsenScreen() {
                 <Text style={styles.accuracyText}>Akurasi ±{Math.round(location.coords.accuracy ?? 0)}m</Text>
               </View>
             )}
+            <View style={styles.accuracyRow}>
+              <View style={[styles.accuracyDot, { backgroundColor: dalamRadius ? GREEN : RED }]} />
+              <Text style={[styles.accuracyText, { color: dalamRadius ? GREEN : RED }]}>
+                {jarakMeter !== null
+                  ? dalamRadius
+                    ? `Dalam area kantor (${jarakMeter}m dari TPS)`
+                    : `Di luar area kantor (${jarakMeter}m dari TPS)`
+                  : 'Menghitung jarak...'}
+              </Text>
+            </View>
           </View>
 
-          {/* ── CAMERA CARD ── */}
+          {/* ── Kartu Kamera ── */}
           <View style={styles.sectionCard}>
             <View style={styles.sectionHeader}>
               <View style={styles.sectionIconWrap}>
@@ -430,11 +467,7 @@ export default function AbsenScreen() {
             <TouchableOpacity style={styles.cameraPreviewBox} onPress={openCamera} activeOpacity={0.85}>
               {photoUri ? (
                 <View style={{ flex: 1 }}>
-                  <Image
-                    source={{ uri: photoUri }}
-                    style={{ width: '100%', height: '100%' }}
-                    resizeMode="cover"
-                  />
+                  <Image source={{ uri: photoUri }} style={{ width: '100%', height: '100%' }} resizeMode="cover" />
                   <View style={styles.photoOverlay}>
                     <Text style={styles.photoOverlayText}>Ketuk untuk mengambil ulang</Text>
                   </View>
@@ -449,7 +482,7 @@ export default function AbsenScreen() {
             </TouchableOpacity>
           </View>
 
-          {/* ABSEN BUTTONS */}
+          {/* ── Kartu Rekam Absensi ── */}
           <View style={styles.sectionCard}>
             <View style={styles.sectionHeader}>
               <View style={styles.sectionIconWrap}>
@@ -459,12 +492,13 @@ export default function AbsenScreen() {
             </View>
 
             <View style={styles.absenRequirements}>
-              <Requirement label="GPS Aktif"  met={gpsStatus === 'ok'} />
-              <Requirement label="Foto Selfie" met={photoUri !== null} />
+              <Requirement label="GPS Aktif"          met={gpsStatus === 'ok'} />
+              <Requirement label="Dalam Area Kantor"  met={dalamRadius} />
+              <Requirement label="Foto Selfie"        met={photoUri !== null} />
             </View>
 
             <View style={styles.absenBtnRow}>
-              {/* MASUK */}
+              {/* Tombol Absen Masuk */}
               <TouchableOpacity
                 style={[
                   styles.absenBtn,
@@ -488,7 +522,7 @@ export default function AbsenScreen() {
                 )}
               </TouchableOpacity>
 
-              {/* PULANG */}
+              {/* Tombol Absen Pulang */}
               <TouchableOpacity
                 style={[
                   styles.absenBtn,
@@ -524,7 +558,7 @@ export default function AbsenScreen() {
             </Text>
           </View>
 
-          {/* RIWAYAT */}
+          {/* ── Kartu Riwayat Absen ── */}
           <View style={[styles.sectionCard, { marginBottom: 0 }]}>
             <View style={styles.sectionHeader}>
               <View style={styles.sectionIconWrap}>
@@ -554,10 +588,7 @@ export default function AbsenScreen() {
                     <Text style={styles.riwayatLocation} numberOfLines={1}>{item.location}</Text>
                   </View>
                   {item.photoUri ? (
-                    <Image
-                      source={{ uri: item.photoUri }}
-                      style={styles.riwayatPhotoThumb}
-                    />
+                    <Image source={{ uri: item.photoUri }} style={styles.riwayatPhotoThumb} />
                   ) : (
                     <View style={[styles.riwayatPhotoThumb, { backgroundColor: GRAY_BG, alignItems: 'center', justifyContent: 'center' }]}>
                       <Text style={{ fontSize: 14 }}>—</Text>
@@ -574,24 +605,25 @@ export default function AbsenScreen() {
   );
 }
 
-// Small helper component
+// ─── Komponen: Requirement Item ───────────────────────────────────────────────
 function Requirement({ label, met }: { label: string; met: boolean }) {
   return (
     <View style={reqStyles.row}>
       <View style={[reqStyles.dot, { backgroundColor: met ? GREEN : GRAY_BORDER }]} />
-      <Text style={[reqStyles.label, { color: met ? DARK_TEXT : GRAY_TEXT }]}>{label}</Text>
-      <Text style={[reqStyles.status, { color: met ? GREEN : GRAY_TEXT }]}>{met ? 'Siap' : 'Belum'}</Text>
+      <Text style={[reqStyles.label,  { color: met ? DARK_TEXT : GRAY_TEXT }]}>{label}</Text>
+      <Text style={[reqStyles.status, { color: met ? GREEN     : GRAY_TEXT }]}>{met ? 'Siap' : 'Belum'}</Text>
     </View>
   );
 }
+
 const reqStyles = StyleSheet.create({
-  row:    { flexDirection: 'row', alignItems: 'center', marginBottom: 6 },
-  dot:    { width: 8, height: 8, borderRadius: 4, marginRight: 8 },
-  label:  { flex: 1, fontSize: 13, fontWeight: '500' },
+  row   : { flexDirection: 'row', alignItems: 'center', marginBottom: 6 },
+  dot   : { width: 8, height: 8, borderRadius: 4, marginRight: 8 },
+  label : { flex: 1, fontSize: 13, fontWeight: '500' },
   status: { fontSize: 12, fontWeight: '600' },
 });
 
-// Styles 
+// ─── Styles ───────────────────────────────────────────────────────────────────
 const styles = StyleSheet.create({
   root: {
     flex: 1,
@@ -599,20 +631,16 @@ const styles = StyleSheet.create({
   },
   blobTop: {
     position: 'absolute',
-    top: -60,
-    right: -60,
-    width: 220,
-    height: 220,
+    top: -60, right: -60,
+    width: 220, height: 220,
     borderRadius: 110,
     backgroundColor: BLUE_SOFT,
     opacity: 0.4,
   },
   blobBottom: {
     position: 'absolute',
-    bottom: -80,
-    left: -60,
-    width: 200,
-    height: 200,
+    bottom: -80, left: -60,
+    width: 200, height: 200,
     borderRadius: 100,
     backgroundColor: ORANGE_SOFT,
     opacity: 0.5,
@@ -622,6 +650,7 @@ const styles = StyleSheet.create({
     paddingHorizontal: 18,
   },
 
+  // Header
   header: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -649,6 +678,7 @@ const styles = StyleSheet.create({
     letterSpacing: -0.3,
   },
 
+  // Kartu Jam
   clockCard: {
     backgroundColor: BLUE_DEEP,
     borderRadius: 22,
@@ -680,6 +710,7 @@ const styles = StyleSheet.create({
     letterSpacing: 2,
   },
 
+  // Kartu Seksi (umum)
   sectionCard: {
     backgroundColor: GRAY_BG,
     borderRadius: 20,
@@ -695,8 +726,7 @@ const styles = StyleSheet.create({
     gap: 8,
   },
   sectionIconWrap: {
-    width: 34,
-    height: 34,
+    width: 34, height: 34,
     borderRadius: 10,
     backgroundColor: WHITE,
     alignItems: 'center',
@@ -704,16 +734,10 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     borderColor: GRAY_BORDER,
   },
-  sectionIcon: {
-    fontSize: 18,
-  },
-  sectionTitle: {
-    flex: 1,
-    fontSize: 15,
-    fontWeight: '700',
-    color: DARK_TEXT,
-  },
+  sectionIcon:  { fontSize: 18 },
+  sectionTitle: { flex: 1, fontSize: 15, fontWeight: '700', color: DARK_TEXT },
 
+  // Badge GPS
   gpsBadge: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -731,24 +755,20 @@ const styles = StyleSheet.create({
   gpsBadgeText:  { fontSize: 11, fontWeight: '600' },
   statusDot:     { width: 7, height: 7, borderRadius: 4 },
 
+  // GPS Body
   gpsBody: {
     alignItems: 'center',
     marginBottom: 10,
   },
   gpsPinCircle: {
-    width: 64,
-    height: 64,
+    width: 64, height: 64,
     borderRadius: 32,
     backgroundColor: BLUE_SOFT,
     alignItems: 'center',
     justifyContent: 'center',
   },
-  gpsPinCircleGreen: {
-    backgroundColor: GREEN_SOFT,
-  },
-  gpsPinText: {
-    fontSize: 30,
-  },
+  gpsPinCircleGreen: { backgroundColor: GREEN_SOFT },
+  gpsPinText:        { fontSize: 30 },
   locationName: {
     fontSize: 14,
     fontWeight: '700',
@@ -768,18 +788,10 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     gap: 6,
   },
-  accuracyDot: {
-    width: 6,
-    height: 6,
-    borderRadius: 3,
-    backgroundColor: GREEN,
-  },
-  accuracyText: {
-    fontSize: 11,
-    color: GREEN,
-    fontWeight: '500',
-  },
+  accuracyDot:  { width: 6, height: 6, borderRadius: 3, backgroundColor: GREEN },
+  accuracyText: { fontSize: 11, color: GREEN, fontWeight: '500' },
 
+  // Kamera
   cameraPreviewBox: {
     height: 140,
     borderRadius: 16,
@@ -795,33 +807,19 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     gap: 4,
   },
-  cameraPlaceholderIcon: {
-    fontSize: 36,
-  },
-  cameraPlaceholderText: {
-    fontSize: 13,
-    fontWeight: '600',
-    color: DARK_TEXT,
-  },
-  cameraPlaceholderSub: {
-    fontSize: 11,
-    color: GRAY_TEXT,
-  },
+  cameraPlaceholderIcon: { fontSize: 36 },
+  cameraPlaceholderText: { fontSize: 13, fontWeight: '600', color: DARK_TEXT },
+  cameraPlaceholderSub:  { fontSize: 11, color: GRAY_TEXT },
   photoOverlay: {
     position: 'absolute',
-    bottom: 0,
-    left: 0,
-    right: 0,
+    bottom: 0, left: 0, right: 0,
     backgroundColor: 'rgba(0,0,0,0.45)',
     paddingVertical: 6,
     alignItems: 'center',
   },
-  photoOverlayText: {
-    fontSize: 11,
-    color: WHITE,
-    fontWeight: '500',
-  },
+  photoOverlayText: { fontSize: 11, color: WHITE, fontWeight: '500' },
 
+  // Tombol Absen
   absenRequirements: {
     backgroundColor: WHITE,
     borderRadius: 12,
@@ -858,28 +856,11 @@ const styles = StyleSheet.create({
     shadowRadius: 10,
     elevation: 5,
   },
-  absenBtnDone: {
-    backgroundColor: GREEN,
-    shadowColor: GREEN,
-  },
-  absenBtnDisabled: {
-    backgroundColor: GRAY_BORDER,
-    shadowOpacity: 0,
-    elevation: 0,
-  },
-  absenBtnIcon: {
-    fontSize: 18,
-  },
-  absenBtnLabel: {
-    color: WHITE,
-    fontSize: 13,
-    fontWeight: '700',
-  },
-  absenBtnTime: {
-    color: 'rgba(255,255,255,0.75)',
-    fontSize: 11,
-    fontWeight: '500',
-  },
+  absenBtnDone:     { backgroundColor: GREEN,        shadowColor: GREEN },
+  absenBtnDisabled: { backgroundColor: GRAY_BORDER,  shadowOpacity: 0, elevation: 0 },
+  absenBtnIcon:     { fontSize: 18 },
+  absenBtnLabel:    { color: WHITE, fontSize: 13, fontWeight: '700' },
+  absenBtnTime:     { color: 'rgba(255,255,255,0.75)', fontSize: 11, fontWeight: '500' },
   absenNote: {
     textAlign: 'center',
     fontSize: 11,
@@ -887,6 +868,7 @@ const styles = StyleSheet.create({
     lineHeight: 16,
   },
 
+  // Riwayat
   emptyText: {
     textAlign: 'center',
     fontSize: 13,
@@ -904,48 +886,21 @@ const styles = StyleSheet.create({
     borderColor: GRAY_BORDER,
     gap: 10,
   },
-  riwayatTypeBadge: {
-    paddingHorizontal: 10,
-    paddingVertical: 5,
-    borderRadius: 10,
-  },
-  riwayatBadgeMasuk:  { backgroundColor: GREEN_SOFT },
-  riwayatBadgePulang: { backgroundColor: BLUE_SOFT  },
-  riwayatTypeTxt: {
-    fontSize: 12,
-    fontWeight: '700',
-  },
-  riwayatMid: {
-    flex: 1,
-  },
-  riwayatTimestamp: {
-    fontSize: 13,
-    fontWeight: '600',
-    color: DARK_TEXT,
-  },
-  riwayatLocation: {
-    fontSize: 11,
-    color: GRAY_TEXT,
-    marginTop: 1,
-  },
-  riwayatPhotoThumb: {
-    width: 36,
-    height: 36,
-    borderRadius: 10,
-    overflow: 'hidden',
-  },
+  riwayatTypeBadge:  { paddingHorizontal: 10, paddingVertical: 5, borderRadius: 10 },
+  riwayatBadgeMasuk: { backgroundColor: GREEN_SOFT },
+  riwayatBadgePulang:{ backgroundColor: BLUE_SOFT  },
+  riwayatTypeTxt:    { fontSize: 12, fontWeight: '700' },
+  riwayatMid:        { flex: 1 },
+  riwayatTimestamp:  { fontSize: 13, fontWeight: '600', color: DARK_TEXT },
+  riwayatLocation:   { fontSize: 11, color: GRAY_TEXT, marginTop: 1 },
+  riwayatPhotoThumb: { width: 36, height: 36, borderRadius: 10, overflow: 'hidden' },
 
-  cameraContainer: {
-    flex: 1,
-    backgroundColor: '#000',
-  },
-  cameraOverlay: {
-    ...StyleSheet.absoluteFillObject,
-    justifyContent: 'space-between',
-  },
-  cameraFrameTop:    { flex: 1, backgroundColor: 'rgba(0,0,0,0.5)' },
-  cameraFrameRow:    { flexDirection: 'row' },
-  cameraFrameSide:   { flex: 1, backgroundColor: 'rgba(0,0,0,0.5)' },
+  // Overlay Kamera
+  cameraContainer: { flex: 1, backgroundColor: '#000' },
+  cameraOverlay:   { ...StyleSheet.absoluteFillObject, justifyContent: 'space-between' },
+  cameraFrameTop:  { flex: 1, backgroundColor: 'rgba(0,0,0,0.5)' },
+  cameraFrameRow:  { flexDirection: 'row' },
+  cameraFrameSide: { flex: 1, backgroundColor: 'rgba(0,0,0,0.5)' },
   cameraFrame: {
     width: width * 0.65,
     height: width * 0.65,
@@ -957,29 +912,22 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     paddingTop: 16,
   },
-  cameraHint: {
-    color: WHITE,
-    fontSize: 13,
-    fontWeight: '500',
-    opacity: 0.8,
-  },
+  cameraHint: { color: WHITE, fontSize: 13, fontWeight: '500', opacity: 0.8 },
   cameraCorner: {
     position: 'absolute',
-    width: 22,
-    height: 22,
+    width: 22, height: 22,
     borderColor: WHITE,
     borderWidth: 3,
   },
-  cornerTL: { top: 0, left: 0,    borderRightWidth: 0, borderBottomWidth: 0 },
-  cornerTR: { top: 0, right: 0,   borderLeftWidth: 0,  borderBottomWidth: 0 },
-  cornerBL: { bottom: 0, left: 0, borderRightWidth: 0, borderTopWidth: 0    },
-  cornerBR: { bottom: 0, right: 0,borderLeftWidth: 0,  borderTopWidth: 0    },
+  cornerTL: { top: 0,    left: 0,   borderRightWidth: 0,  borderBottomWidth: 0 },
+  cornerTR: { top: 0,    right: 0,  borderLeftWidth: 0,   borderBottomWidth: 0 },
+  cornerBL: { bottom: 0, left: 0,   borderRightWidth: 0,  borderTopWidth: 0    },
+  cornerBR: { bottom: 0, right: 0,  borderLeftWidth: 0,   borderTopWidth: 0    },
 
+  // Kontrol Kamera
   cameraControls: {
     position: 'absolute',
-    bottom: 0,
-    left: 0,
-    right: 0,
+    bottom: 0, left: 0, right: 0,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
@@ -988,8 +936,7 @@ const styles = StyleSheet.create({
     backgroundColor: 'rgba(0,0,0,0.45)',
   },
   captureBtn: {
-    width: 72,
-    height: 72,
+    width: 72, height: 72,
     borderRadius: 36,
     backgroundColor: WHITE,
     alignItems: 'center',
@@ -997,28 +944,9 @@ const styles = StyleSheet.create({
     borderWidth: 4,
     borderColor: 'rgba(255,255,255,0.4)',
   },
-  captureBtnInner: {
-    width: 56,
-    height: 56,
-    borderRadius: 28,
-    backgroundColor: WHITE,
-  },
-  camCancelBtn: {
-    paddingVertical: 10,
-    paddingHorizontal: 14,
-  },
-  camCancelText: {
-    color: WHITE,
-    fontSize: 15,
-    fontWeight: '600',
-  },
-  camFlipBtn: {
-    paddingVertical: 10,
-    paddingHorizontal: 14,
-  },
-  camFlipText: {
-    color: WHITE,
-    fontSize: 15,
-    fontWeight: '600',
-  },
+  captureBtnInner: { width: 56, height: 56, borderRadius: 28, backgroundColor: WHITE },
+  camCancelBtn:    { paddingVertical: 10, paddingHorizontal: 14 },
+  camCancelText:   { color: WHITE, fontSize: 15, fontWeight: '600' },
+  camFlipBtn:      { paddingVertical: 10, paddingHorizontal: 14 },
+  camFlipText:     { color: WHITE, fontSize: 15, fontWeight: '600' },
 });

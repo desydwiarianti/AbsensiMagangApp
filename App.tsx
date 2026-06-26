@@ -1,17 +1,23 @@
-import React from 'react';
 import { NavigationContainer } from '@react-navigation/native';
 import { createNativeStackNavigator } from '@react-navigation/native-stack';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
+
 import { AuthProvider, useAuth } from './src/screens/context/AuthContext';
 import AuthScreen from './src/screens/auth/AuthScreen';
-import HomeScreen from './src/screens/main/HomeScreen';
 import AbsenScreen from './src/screens/main/AbsenScreen';
+import HomeScreen from './src/screens/main/HomeScreen';
+import IzinScreen from './src/screens/main/IzinScreen';
+
+// ─── Types ───────────────────────────────────────────────────────────────────
 
 export type RootStackParamList = {
-  Home: undefined;
+  Auth:  undefined;
+  Home:  undefined;
   Absen: undefined;
-  Auth: undefined;
+  Izin:  undefined;
 };
+
+// ─── Navigator ───────────────────────────────────────────────────────────────
 
 const Stack = createNativeStackNavigator<RootStackParamList>();
 
@@ -24,6 +30,7 @@ function RootNavigator() {
         <>
           <Stack.Screen name="Home"  component={HomeScreen}  />
           <Stack.Screen name="Absen" component={AbsenScreen} />
+          <Stack.Screen name="Izin"  component={IzinScreen}  />
         </>
       ) : (
         <Stack.Screen name="Auth" component={AuthScreen} />
@@ -31,6 +38,8 @@ function RootNavigator() {
     </Stack.Navigator>
   );
 }
+
+// ─── App ─────────────────────────────────────────────────────────────────────
 
 export default function App() {
   return (
